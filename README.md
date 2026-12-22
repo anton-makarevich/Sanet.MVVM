@@ -1,8 +1,8 @@
 # Sanet.MVVM
 
-MVVM contracts and optional Avalonia UI v12 building blocks for .NET 10.
+MVVM contracts and optional Avalonia UI v12 and Gum Forms building blocks for .NET 11.
 
-The packages provide base classes, navigation abstractions, an Avalonia base view, a lightweight
+The packages provide base classes, navigation abstractions, Avalonia and Gum Forms base views, a lightweight
 Microsoft dependency-injection hook, and platform-specific external navigation helpers. They are not a
 complete application bootstrap: you supply the `IServiceProvider`, choose a navigation service, register
 view models and view mappings, and install an initial `IBaseView`.
@@ -13,6 +13,7 @@ view models and view mappings, and install an initial `IBaseView`.
 | --- | --- |
 | [Sanet.MVVM.Core](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Sanet.MVVM.Core/README.md) | MVVM base classes and contracts (`BindableBase`, `BaseViewModel`, `INavigationService`, `IBaseView`, `UiAction`, `IExternalNavigationService`) |
 | [Sanet.MVVM.Views.Avalonia](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Views/Sanet.MVVM.Views.Avalonia/README.md) | Typed Avalonia base view (`BaseView<TViewModel>`) |
+| [Sanet.MVVM.Views.Gum](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Views/Sanet.MVVM.Views.Gum/README.md) | Typed Gum Forms base view (`BaseView<TViewModel>`) with explicit `Attach()`/`Detach()` lifecycle |
 | [Sanet.MVVM.DI.Avalonia](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/DI/Sanet.MVVM.DI.Avalonia/README.md) | `AppBuilder` hook that stores an `IServiceCollection` in application resources |
 | [Sanet.MVVM.Navigation.Avalonia](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Navigation/Sanet.MVVM.Navigation.Avalonia/README.md) | `INavigationService` implementations for Avalonia desktop and single-view lifetimes |
 | [Sanet.MVVM.ExternalNavigation.Android](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/ExternalNavigation/Sanet.MVVM.ExternalNavigation.Android/README.md) | Android implementation of `IExternalNavigationService` using intents |
@@ -27,6 +28,7 @@ Install only the packages you need:
 ```bash
 dotnet add package Sanet.MVVM.Core
 dotnet add package Sanet.MVVM.Views.Avalonia
+dotnet add package Sanet.MVVM.Views.Gum
 dotnet add package Sanet.MVVM.DI.Avalonia
 dotnet add package Sanet.MVVM.Navigation.Avalonia
 dotnet add package Sanet.MVVM.ExternalNavigation.Android
@@ -51,9 +53,15 @@ dotnet add package Sanet.MVVM.ExternalNavigation.iOS
 `Sanet.MVVM.DI.Avalonia` only stores the `IServiceCollection` in Avalonia application resources. It does
 not build the provider and does not register navigation; the application still has to do both.
 
+For Gum-backed hosts, `Sanet.MVVM.Views.Gum` provides `BaseView<TViewModel>` and the explicit
+`IGumViewLifecycle` contract (`Attach()`/`Detach()`). Gum Forms has no reliable visual-tree
+attached/detached events, so the Gum host or navigation service must call `Attach()` on show and
+`Detach()` on hide. The Gum views package is renderer-neutral and does not initialize Gum or provide
+navigation by itself.
+
 ## Build and test
 
-The libraries target .NET 10.
+The libraries target .NET 11.
 
 ```bash
 dotnet build Sanet.MVVM.sln
