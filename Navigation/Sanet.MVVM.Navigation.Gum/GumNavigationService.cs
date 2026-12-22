@@ -15,13 +15,10 @@ namespace Sanet.MVVM.Navigation.Gum;
 /// The host supplies an <see cref="IGumNavigationHost"/> that owns the current Gum Forms screen,
 /// modal overlay presentation, and marshalling to the Gum/game-loop thread.
 /// </remarks>
-public class GumNavigationService : INavigationService
+public class GumNavigationService : NavigationServiceBase
 {
-    private readonly IServiceProvider _services;
     private readonly IGumNavigationHost _host;
     private readonly IGumActionDialogFactory _actionDialogFactory;
-    private readonly List<BaseViewModel> _viewModels = new();
-    private readonly Dictionary<Type, Type> _viewModelViewDictionary = new();
     private readonly Stack<NavigationEntry> _backViewStack = new();
     private readonly HashSet<FrameworkElement> _attachedFallbackViews = new();
 
@@ -39,91 +36,21 @@ public class GumNavigationService : INavigationService
         IServiceProvider services,
         IGumNavigationHost host,
         IGumActionDialogFactory actionDialogFactory)
+        : base(services)
     {
-        _services = services;
         _host = host;
         _actionDialogFactory = actionDialogFactory;
     }
 
     /// <inheritdoc />
-    public void RegisterViews(Type view, Type viewModel)
-    {
-        _viewModelViewDictionary.Add(viewModel, view);
-    }
-
-    /// <inheritdoc />
-    public T? GetNewViewModel<T>() where T : BaseViewModel
-    {
-        var cachedViewModel = _viewModels.OfType<T>().FirstOrDefault();
-        if (cachedViewModel != null)
-        {
-            _viewModels.Remove(cachedViewModel);
-            DisposeViewModel(cachedViewModel);
-        }
-
-        return CreateViewModel<T>();
-    }
-
-    /// <inheritdoc />
-    public async Task<T?> GetNewViewModelAsync<T>() where T : BaseViewModel
-    {
-        var cachedViewModel = _viewModels.OfType<T>().FirstOrDefault();
-        if (cachedViewModel != null)
-        {
-            _viewModels.Remove(cachedViewModel);
-            await DisposeViewModelAsync(cachedViewModel);
-        }
-
-        return CreateViewModel<T>();
-    }
-
-    /// <inheritdoc />
-    public T? GetViewModel<T>() where T : BaseViewModel
-    {
-        var cachedViewModel = _viewModels.OfType<T>().FirstOrDefault();
-        return cachedViewModel ?? CreateViewModel<T>();
-    }
-
-    /// <inheritdoc />
-    public bool HasViewModel<T>() where T : BaseViewModel
-    {
-        return _viewModels.OfType<T>().Any();
-    }
-
-    /// <inheritdoc />
-    public Task NavigateToViewModelAsync<T>(T viewModel) where T : BaseViewModel
+    public override Task NavigateToViewModelAsync<T>(T viewModel)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
         return _host.InvokeAsync(() => OpenViewModel(viewModel));
     }
 
     /// <inheritdoc />
-    public Task NavigateToViewModelAsync<T>() where T : BaseViewModel
-    {
-        var viewModel = GetViewModel<T>();
-        if (viewModel == null)
-        {
-            throw new InvalidOperationException($"ViewModel of type {typeof(T).FullName} is not registered");
-        }
-
-        return NavigateToViewModelAsync(viewModel);
-    }
-
-    /// <inheritdoc />
-    public Task ShowViewModelAsync<T>(T viewModel) where T : BaseViewModel
-    {
-        return NavigateToViewModelAsync(viewModel);
-    }
-
-    /// <inheritdoc />
-    public Task ShowViewModelAsync<T>() where T : BaseViewModel
-    {
-        return NavigateToViewModelAsync<T>();
-    }
-
-    /// <inheritdoc />
-    public async Task<TResult> ShowViewModelForResultAsync<T, TResult>(T viewModel)
-        where T : BaseViewModel, IResultProvider<TResult>
+    public override async Task<TResult> ShowViewModelForResultAsync<T, TResult>(T viewModel)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
 
@@ -133,7 +60,7 @@ public class GumNavigationService : INavigationService
         await _host.InvokeAsync(() =>
         {
             viewModel.SetNavigationService(this);
-            var createdEntry = CreateView(viewModel);
+            var createdEntry = CreateNavigationEntry(viewModel);
             entry = createdEntry;
             AttachEntry(createdEntry);
 
@@ -173,26 +100,13 @@ public class GumNavigationService : INavigationService
     }
 
     /// <inheritdoc />
-    public Task<TResult> ShowViewModelForResultAsync<T, TResult>()
-        where T : BaseViewModel, IResultProvider<TResult>
-    {
-        var viewModel = GetViewModel<T>();
-        if (viewModel == null)
-        {
-            throw new InvalidOperationException($"ViewModel of type {typeof(T).FullName} is not registered");
-        }
-
-        return ShowViewModelForResultAsync<T, TResult>(viewModel);
-    }
-
-    /// <inheritdoc />
-    public Task NavigateBackAsync()
+    public override Task NavigateBackAsync()
     {
         return _host.InvokeAsync(GoBack);
     }
 
     /// <inheritdoc />
-    public Task CloseAsync()
+    public override Task CloseAsync()
     {
         return _host.InvokeAsync(() =>
         {
@@ -208,7 +122,7 @@ public class GumNavigationService : INavigationService
     }
 
     /// <inheritdoc />
-    public Task NavigateToRootAsync()
+    public override Task NavigateToRootAsync()
     {
         return _host.InvokeAsync(() =>
         {
@@ -254,14 +168,14 @@ public class GumNavigationService : INavigationService
     }
 
     /// <inheritdoc />
-    public async Task<UiAction?> AskForActionAsync(string title, string description, params UiAction[] actions)
+    public override async Task<UiAction?> AskForActionAsync(string title, string description, params UiAction[]? actions)
     {
         IGumActionDialog? dialog = null;
         var overlayShown = false;
 
         await _host.InvokeAsync(() =>
         {
-            var createdDialog = _actionDialogFactory.Create(title, description, actions ?? Array.Empty<UiAction>());
+            var createdDialog = _actionDialogFactory.Create(title, description, actions ?? []);
             dialog = createdDialog;
 
             try
@@ -297,82 +211,10 @@ public class GumNavigationService : INavigationService
         }
     }
 
-    private T? CreateViewModel<T>() where T : BaseViewModel
-    {
-        if (_services.GetService(typeof(T)) is not T viewModel)
-        {
-            return null;
-        }
-
-        viewModel.SetNavigationService(this);
-        _viewModels.Add(viewModel);
-        return viewModel;
-    }
-
-    private static async Task DisposeViewModelAsync(BaseViewModel viewModel)
-    {
-        try
-        {
-            if (viewModel is IAsyncDisposable asyncDisposable)
-            {
-                await asyncDisposable.DisposeAsync();
-            }
-            else
-            {
-                // ReSharper disable once SuspiciousTypeConversion.Global
-                (viewModel as IDisposable)?.Dispose();
-            }
-        }
-        catch
-        {
-            // Teardown failures must not block navigation.
-        }
-    }
-
-    private static void DisposeViewModel(BaseViewModel viewModel)
-    {
-        try
-        {
-            if (viewModel is IAsyncDisposable asyncDisposable)
-            {
-                var disposal = asyncDisposable.DisposeAsync();
-                if (disposal.IsCompleted)
-                {
-                    disposal.GetAwaiter().GetResult();
-                }
-                else
-                {
-                    _ = ObserveDisposalAsync(disposal);
-                }
-            }
-            else
-            {
-                // ReSharper disable once SuspiciousTypeConversion.Global
-                (viewModel as IDisposable)?.Dispose();
-            }
-        }
-        catch
-        {
-            // Teardown failures must not block navigation.
-        }
-    }
-
-    private static async Task ObserveDisposalAsync(ValueTask disposal)
-    {
-        try
-        {
-            await disposal;
-        }
-        catch
-        {
-            // Teardown failures must not block navigation.
-        }
-    }
-
     private void OpenViewModel(BaseViewModel viewModel)
     {
         viewModel.SetNavigationService(this);
-        var newEntry = CreateView(viewModel);
+        var newEntry = CreateNavigationEntry(viewModel);
 
         var currentElement = _host.CurrentScreen;
         var currentEntry = currentElement == null ? null : CreateEntry(currentElement);
@@ -460,29 +302,15 @@ public class GumNavigationService : INavigationService
         _backViewStack.Pop();
     }
 
-    private NavigationEntry CreateView(BaseViewModel viewModel)
+    private NavigationEntry CreateNavigationEntry(BaseViewModel viewModel)
     {
-        var viewModelType = viewModel.GetType();
-        if (!_viewModelViewDictionary.TryGetValue(viewModelType, out var viewType))
+        var view = CreateView(viewModel);
+        if (view is not FrameworkElement element)
         {
             throw new InvalidOperationException(
-                $"View for view model type {viewModelType.FullName} is not registered");
+                $"View type {view.GetType().FullName} registered for view model type {viewModel.GetType().FullName} is not a Gum Forms {nameof(FrameworkElement)}");
         }
 
-        var viewInstance = Activator.CreateInstance(viewType);
-        if (viewInstance is not IBaseView view)
-        {
-            throw new InvalidOperationException(
-                $"View type {viewType.FullName} registered for view model type {viewModelType.FullName} does not implement {nameof(IBaseView)}");
-        }
-
-        if (viewInstance is not FrameworkElement element)
-        {
-            throw new InvalidOperationException(
-                $"View type {viewType.FullName} registered for view model type {viewModelType.FullName} is not a Gum Forms {nameof(FrameworkElement)}");
-        }
-
-        view.ViewModel = viewModel;
         return new NavigationEntry(element, view, viewModel);
     }
 

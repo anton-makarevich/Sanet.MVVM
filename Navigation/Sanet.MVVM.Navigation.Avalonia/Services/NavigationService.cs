@@ -3,7 +3,7 @@ using Sanet.MVVM.Core.Views;
 
 namespace Sanet.MVVM.Navigation.Avalonia.Services;
 
-public class NavigationService : BaseNavigationService
+public class NavigationService : CommonNavigationService
 {
     private readonly IClassicDesktopStyleApplicationLifetime _desktop;
     

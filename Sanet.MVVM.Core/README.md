@@ -72,6 +72,9 @@ either interface when they need to release resources.
 - `IBaseView<out TViewModel>` is the typed variant used by `BaseView<TViewModel>`.
 - `INavigationService` defines navigation, back navigation, result-returning overlays, view
   registration, and `AskForActionAsync`.
+- `NavigationServiceBase` is a renderer-independent abstract base for `INavigationService`
+  implementations. It owns view registration, view-model caching, sync/async view-model disposal,
+  parameterless navigation resolution, and view creation via `Activator.CreateInstance`.
 - `IResultProvider<TResult>` defines `Task<TResult> GetResultAsync()` for view models that return a
   result.
 - `UiAction` is a record with `Title`, an optional `Command`, and an optional `CommandParameter`.

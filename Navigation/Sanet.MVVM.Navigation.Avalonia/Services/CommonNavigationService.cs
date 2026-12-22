@@ -12,33 +12,12 @@ using Sanet.MVVM.Navigation.Avalonia.Views;
 
 namespace Sanet.MVVM.Navigation.Avalonia.Services;
 
-public abstract class BaseNavigationService : INavigationService
+public abstract class CommonNavigationService : NavigationServiceBase
 {
-    private readonly List<BaseViewModel> _viewModels = new();
-    private readonly Dictionary<Type, Type> _viewModelViewDictionary = new();
-
     private readonly Stack<IBaseView> _backViewStack = new();
-    private readonly IServiceProvider _container;
 
-
-    protected BaseNavigationService(IServiceProvider container)
+    protected CommonNavigationService(IServiceProvider container) : base(container)
     {
-        _container = container;
-    }
-
-    public void RegisterViews(Type view, Type viewModel)
-    {
-        //For now just manual registration
-        _viewModelViewDictionary.Add(viewModel, view);
-    }
-
-    private T? CreateViewModel<T>() where T : BaseViewModel
-    {
-        if (_container.GetService(typeof(T)) is not T vm)
-            return null;
-        vm.SetNavigationService(this);
-        _viewModels.Add(vm);
-        return vm;
     }
 
     private Task OpenViewModelAsync<T>(T viewModel)
@@ -48,7 +27,7 @@ public abstract class BaseNavigationService : INavigationService
         {
             var view = CreateView(viewModel);
             var rootView = GetCurrentView();
-            if (view == null || rootView == null) return;
+            if (rootView == null) return;
             _backViewStack.Push(rootView);
             SetMainWindowContent(view);
         }).GetTask();
@@ -57,94 +36,12 @@ public abstract class BaseNavigationService : INavigationService
     protected abstract IBaseView? GetCurrentView();
     protected abstract void SetMainWindowContent(IBaseView view);
 
-    private IBaseView? CreateView(BaseViewModel viewModel)
-    {
-        var viewModelType = viewModel.GetType();
-
-        var viewType = _viewModelViewDictionary[viewModelType];
-
-        var view = (IBaseView?)Activator.CreateInstance(viewType);
-            
-        if (view == null)
-            return null;
-
-        view.ViewModel = viewModel;
-
-        return view;
-    }
-
-    public Task CloseAsync()
+    public override Task CloseAsync()
     {
         throw new NotImplementedException();
     }
 
-    public T? GetNewViewModel<T>() where T : BaseViewModel
-    {
-        var vm = (T?)_viewModels.FirstOrDefault(f => f is T);
-
-        if (vm != null)
-        {
-            _viewModels.Remove(vm);
-            // ReSharper disable once SuspiciousTypeConversion.Global
-            (vm as IDisposable)?.Dispose();
-        }
-
-        return CreateViewModel<T>();
-    }
-
-    public async Task<T?> GetNewViewModelAsync<T>() where T : BaseViewModel
-    {
-        var vm = (T?)_viewModels.FirstOrDefault(f => f is T);
-
-        if (vm != null)
-        {
-            _viewModels.Remove(vm);
-            // Teardown fully completes before creating the new VM
-            await DisposeViewModelAsync(vm);
-        }
-
-        return CreateViewModel<T>();
-    }
-
-    private static async Task DisposeViewModelAsync(BaseViewModel vm)
-    {
-        // Prefer async disposal when available; a failing teardown shouldn't
-        // block navigation to the new screen, so exceptions are swallowed.
-        try
-        {
-            if (vm is IAsyncDisposable asyncDisposable)
-            {
-                await asyncDisposable.DisposeAsync();
-            }
-            else
-            {
-                (vm as IDisposable)?.Dispose();
-            }
-        }
-        catch
-        {
-            // Disposal errors are ignored on purpose
-        }
-    }
-
-    public T? GetViewModel<T>() where T : BaseViewModel
-    {
-        var vm = (T?)_viewModels.FirstOrDefault(f => f is T);
-        if (vm != null) return vm;
-        vm = CreateViewModel<T>();
-        if (vm == null)
-            return null;
-        _viewModels.Add(vm);
-        return vm;
-    }
-
-    public bool HasViewModel<T>() where T : BaseViewModel
-    {
-        var vm = (T?)_viewModels.FirstOrDefault(f => f is T);
-        return vm != null;
-    }
-
-    public Task NavigateBackAsync()
+    public override Task NavigateBackAsync()
     {
         return Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -156,7 +53,7 @@ public abstract class BaseNavigationService : INavigationService
         }).GetTask();
     }
 
-    public Task NavigateToRootAsync()
+    public override Task NavigateToRootAsync()
     {
         return Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -168,32 +65,12 @@ public abstract class BaseNavigationService : INavigationService
         }).GetTask();
     }
 
-    public Task NavigateToViewModelAsync<T>(T viewModel) where T : BaseViewModel
+    public override Task NavigateToViewModelAsync<T>(T viewModel)
     {
         return OpenViewModelAsync(viewModel);
     }
 
-    public Task NavigateToViewModelAsync<T>() where T : BaseViewModel
-    {
-        var vm = GetViewModel<T>() ?? CreateViewModel<T>();
-        return vm == null 
-            ? throw new InvalidOperationException($"ViewModel of type {typeof(T)} is not registered") 
-            : OpenViewModelAsync(vm);
-    }
-        
-        
-    public Task ShowViewModelAsync<T>(T viewModel) where T : BaseViewModel
-    {
-        return NavigateToViewModelAsync(viewModel);
-    }
-
-    public Task ShowViewModelAsync<T>() where T : BaseViewModel
-    {
-        return NavigateToViewModelAsync<T>();
-    }
-
-    public async Task<TResult> ShowViewModelForResultAsync<T, TResult>(T viewModel)
-        where T : BaseViewModel, IResultProvider<TResult>
+    public override async Task<TResult> ShowViewModelForResultAsync<T, TResult>(T viewModel)
     {
         return await Dispatcher.UIThread.InvokeAsync(async () =>
         {
@@ -215,10 +92,10 @@ public abstract class BaseNavigationService : INavigationService
             var overlayLayer = OverlayLayer.GetOverlayLayer(topLevel);
             if (overlayLayer == null)
                 throw new InvalidOperationException("Unable to find OverlayLayer for hosting the view");
-            
+
             viewControl.MaxHeight = topLevel.Bounds.Height-20;
             viewControl.MaxWidth = topLevel.Bounds.Width-40;
-            
+
             // Prepare hosting container
             var host = CreateHostPanel(topLevel.Bounds);
             host.Children.Add(viewControl);
@@ -240,16 +117,7 @@ public abstract class BaseNavigationService : INavigationService
         });
     }
 
-    public Task<TResult> ShowViewModelForResultAsync<T, TResult>()
-        where T : BaseViewModel, IResultProvider<TResult>
-    {
-        var vm = GetViewModel<T>() ?? CreateViewModel<T>();
-        return vm == null 
-            ? throw new InvalidOperationException($"ViewModel of type {typeof(T)} is not registered") 
-            : ShowViewModelForResultAsync<T, TResult>(vm);
-    }
-
-    public async Task<UiAction?> AskForActionAsync(string title, string description, params UiAction[] actions)
+    public override async Task<UiAction?> AskForActionAsync(string title, string description, params UiAction[] actions)
     {
         return await Dispatcher.UIThread.InvokeAsync(async () =>
         {
@@ -306,4 +174,3 @@ public abstract class BaseNavigationService : INavigationService
         };
     }
 }
-

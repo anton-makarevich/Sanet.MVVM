@@ -4,12 +4,12 @@ using Sanet.MVVM.Navigation.Avalonia.Services;
 
 namespace Sanet.MVVM.Navigation.Avalonia.Tests.Services;
 
-public class BaseNavigationServiceTests
+public class CommonNavigationServiceTests
 {
     private readonly TestServiceProvider _container = new();
     private readonly TestNavigationService _sut;
 
-    public BaseNavigationServiceTests()
+    public CommonNavigationServiceTests()
     {
         _sut = new TestNavigationService(_container);
     }
@@ -118,7 +118,7 @@ public class BaseNavigationServiceTests
     }
 
     private sealed class TestNavigationService(IServiceProvider container)
-        : BaseNavigationService(container)
+        : CommonNavigationService(container)
     {
         protected override IBaseView? GetCurrentView() => null;
         protected override void SetMainWindowContent(IBaseView view) { }
