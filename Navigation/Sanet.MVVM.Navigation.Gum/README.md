@@ -160,7 +160,10 @@ await navigation.NavigateToViewModelAsync<MainViewModel>();
   view model and navigation service, attaches handlers, and shows the view through the host's
   modal overlay (without touching the screen back stack). It awaits
   `IResultProvider<TResult>.GetResultAsync()` and always detaches and removes the overlay in a
-  `finally` block, including on completion, exception, or cancellation.
+  `finally` block, including on completion, exception, or cancellation. Result providers must
+  complete their own result task directly; calling the inherited `BaseViewModel.CloseAsync(result)`
+  from an overlay calls `INavigationService.CloseAsync()`, which clears the underlying current
+  screen rather than dismissing the overlay.
 - `AskForActionAsync(title, description, actions)` shows a Gum Forms modal dialog overlay with the
   supplied title, description, and one button per `UiAction.Title`. It returns the selected
   `UiAction`, or `null` when the dialog is canceled (for example with Escape) or closed. It does not
@@ -173,7 +176,8 @@ await navigation.NavigateToViewModelAsync<MainViewModel>();
   resolves and caches a new view model when one is not cached. `GetNewViewModel<T>()` and
   `GetNewViewModelAsync<T>()` remove any cached view model of the requested type, dispose it
   (preferring `IAsyncDisposable`, then `IDisposable`, and swallowing teardown failures), and create
-  a fresh one.
+  a fresh one. If another caller caches an instance of the same type while async disposal is
+  pending, `GetNewViewModelAsync<T>()` returns that cached instance instead of creating another.
 
 ## `CloseAsync()` semantics
 
@@ -183,6 +187,14 @@ clears the current screen: it detaches the current view/view model handlers and 
 stack; use `NavigateBackAsync()` for stack-based back navigation. When there is no current screen,
 `CloseAsync()` completes as a no-op without throwing. The back stack is left untouched, so a later
 `NavigateBackAsync()` can still restore a previously pushed view.
+
+`CloseAsync()` has no notion of the calling view or view model: it clears whichever screen is
+current when the callback runs, so a deferred close can clear a successor screen. In particular,
+calling the inherited `BaseViewModel.CloseAsync(result)` from a result-overlay view model invokes
+`CloseAsync()` on the underlying current screen before raising `OnResult`; result-overlay providers
+must complete their own result task directly instead. If clearing the screen fails and reattaching
+the detached current screen also fails, `CloseAsync()` faults with an `AggregateException`
+containing both failures and leaves recovery of the visible screen to the host.
 
 ## Notes and limitations
 

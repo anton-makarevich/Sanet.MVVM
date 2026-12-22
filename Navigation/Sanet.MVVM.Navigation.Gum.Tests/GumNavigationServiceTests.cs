@@ -726,17 +726,16 @@ public class GumNavigationServiceTests
     }
 
     [Fact]
-    public async Task ShowViewModelForResultRemovesOverlayWhenDetachThrows()
+    public async Task ShowViewModelForResultReturnsResultWhenDetachThrows()
     {
         _sut.RegisterViews(
             typeof(LifecycleTestView<ThrowingDetachResultVm>),
             typeof(ThrowingDetachResultVm));
         var resultViewModel = new ThrowingDetachResultVm();
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _sut.ShowViewModelForResultAsync<ThrowingDetachResultVm, string>(resultViewModel));
+        var result = await _sut.ShowViewModelForResultAsync<ThrowingDetachResultVm, string>(resultViewModel);
 
-        Assert.Equal("detach failed", exception.Message);
+        Assert.Equal("done", result);
         Assert.Empty(_host.Overlays);
         Assert.Equal(1, resultViewModel.DetachCount);
         Assert.Equal(1, _host.OverlayRemoveInsideDispatchCount);
@@ -875,6 +874,14 @@ public class GumNavigationServiceTests
         Assert.Equal(2, second.DetachCount);
         Assert.Equal(1, third.DetachCount);
         Assert.Equal(2, third.AttachCount);
+
+        second.ThrowOnDetach = false;
+        _host.ThrowOnScreenSetFor = null;
+        await _sut.NavigateBackAsync();
+
+        Assert.Same(secondView, _host.CurrentScreen);
+        Assert.Equal(3, second.AttachCount);
+        Assert.Equal(3, second.DetachCount);
     }
 
     [Fact]
@@ -902,6 +909,14 @@ public class GumNavigationServiceTests
         Assert.Equal(2, first.DetachCount);
         Assert.Equal(1, third.DetachCount);
         Assert.Equal(2, third.AttachCount);
+
+        first.ThrowOnDetach = false;
+        _host.ThrowOnScreenSetFor = null;
+        await _sut.NavigateToRootAsync();
+
+        Assert.Same(firstView, _host.CurrentScreen);
+        Assert.Equal(3, first.AttachCount);
+        Assert.Equal(3, first.DetachCount);
     }
 
     [Fact]
@@ -937,9 +952,11 @@ public class GumNavigationServiceTests
 
         _host.ThrowOnNullScreenSet = true;
         viewModel.ThrowOnAttach = true;
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.CloseAsync());
+        var exception = await Assert.ThrowsAsync<AggregateException>(() => _sut.CloseAsync());
 
-        Assert.Equal("Screen set failed", exception.Message);
+        Assert.Equal(2, exception.InnerExceptions.Count);
+        Assert.Contains("Screen set failed", exception.InnerExceptions.Select(x => x.Message));
+        Assert.Contains("attach failed", exception.InnerExceptions.Select(x => x.Message));
         Assert.NotNull(_host.CurrentScreen);
         Assert.Equal(1, viewModel.DetachCount);
         Assert.Equal(2, viewModel.AttachCount);
@@ -950,6 +967,29 @@ public class GumNavigationServiceTests
 
         Assert.Null(_host.CurrentScreen);
         Assert.Equal(1, viewModel.DetachCount);
+    }
+
+    [Fact]
+    public async Task ForwardNavigationRestoresCurrentWhenDestinationCleanupThrows()
+    {
+        _sut.RegisterViews(typeof(PlainTestView), typeof(ToggleThrowingDetachVm));
+        var first = new ToggleThrowingDetachVm();
+        var second = new ToggleThrowingDetachVm();
+
+        await _sut.NavigateToViewModelAsync(first);
+        var firstView = _host.CurrentScreen;
+        second.ThrowOnDetach = true;
+        _host.ThrowOnNextScreenSet = true;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _sut.NavigateToViewModelAsync(second));
+
+        Assert.Equal("Screen set failed", exception.Message);
+        Assert.Same(firstView, _host.CurrentScreen);
+        Assert.Equal(1, first.DetachCount);
+        Assert.Equal(2, first.AttachCount);
+        Assert.Equal(1, second.AttachCount);
+        Assert.Equal(1, second.DetachCount);
     }
 
     private sealed class TestServiceProvider : IServiceProvider
@@ -984,6 +1024,7 @@ public class GumNavigationServiceTests
         public List<FrameworkElement> Overlays { get; } = new();
         public FrameworkElement? ThrowOnScreenSetFor { get; set; }
         public bool ThrowOnNullScreenSet { get; set; }
+        public bool ThrowOnNextScreenSet { get; set; }
         private bool IsExecutingAction { get; set; }
 
         public FrameworkElement? CurrentScreen
@@ -1003,6 +1044,12 @@ public class GumNavigationServiceTests
                 if ((value == null && ThrowOnNullScreenSet) ||
                     (ThrowOnScreenSetFor != null && ReferenceEquals(value, ThrowOnScreenSetFor)))
                 {
+                    throw new InvalidOperationException("Screen set failed");
+                }
+
+                if (ThrowOnNextScreenSet)
+                {
+                    ThrowOnNextScreenSet = false;
                     throw new InvalidOperationException("Screen set failed");
                 }
 

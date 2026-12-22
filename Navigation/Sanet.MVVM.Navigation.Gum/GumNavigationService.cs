@@ -21,6 +21,7 @@ public class GumNavigationService : NavigationServiceBase
     private readonly IGumActionDialogFactory _actionDialogFactory;
     private readonly Stack<NavigationEntry> _backViewStack = new();
     private readonly HashSet<FrameworkElement> _attachedFallbackViews = new();
+    private readonly HashSet<FrameworkElement> _detachFailedViews = new();
     private bool _hasRecordedInitialHostScreen;
 
     /// <summary>
@@ -72,7 +73,15 @@ public class GumNavigationService : NavigationServiceBase
             }
             catch
             {
-                DetachEntry(createdEntry);
+                try
+                {
+                    DetachEntry(createdEntry);
+                }
+                catch
+                {
+                    // Preserve the overlay presentation failure.
+                }
+
                 entry = null;
                 throw;
             }
@@ -93,6 +102,10 @@ public class GumNavigationService : NavigationServiceBase
                     try
                     {
                         DetachEntry(entryToRemove);
+                    }
+                    catch
+                    {
+                        // Teardown failures must not replace the result or its failure.
                     }
                     finally
                     {
@@ -129,16 +142,19 @@ public class GumNavigationService : NavigationServiceBase
             {
                 _host.CurrentScreen = null;
             }
-            catch
+            catch (Exception clearException)
             {
                 try
                 {
                     AttachEntry(currentEntry);
                     _host.CurrentScreen = currentEntry.Element;
                 }
-                catch
+                catch (Exception restoreException)
                 {
-                    // Preserve the original screen clear failure.
+                    throw new AggregateException(
+                        "Screen clear failed and restoring the current screen also failed.",
+                        clearException,
+                        restoreException);
                 }
 
                 throw;
@@ -278,9 +294,16 @@ public class GumNavigationService : NavigationServiceBase
         }
         catch
         {
-            if (newEntryAttached)
+            try
             {
-                DetachEntry(newEntry);
+                if (newEntryAttached)
+                {
+                    DetachEntry(newEntry);
+                }
+            }
+            catch
+            {
+                // Preserve the original navigation failure.
             }
 
             if (currentEntry != null)
@@ -394,12 +417,30 @@ public class GumNavigationService : NavigationServiceBase
         var lifecycle = GetLifecycle(entry);
         if (lifecycle != null)
         {
+            if (_detachFailedViews.Contains(entry.Element))
+            {
+                lifecycle.Detach();
+                _detachFailedViews.Remove(entry.Element);
+            }
+
             lifecycle.Attach();
             return;
         }
 
         var viewModel = entry.ViewModel;
-        if (viewModel == null || !_attachedFallbackViews.Add(entry.Element))
+        if (viewModel == null)
+        {
+            return;
+        }
+
+        if (_detachFailedViews.Contains(entry.Element))
+        {
+            viewModel.DetachHandlers();
+            _detachFailedViews.Remove(entry.Element);
+            _attachedFallbackViews.Remove(entry.Element);
+        }
+
+        if (!_attachedFallbackViews.Add(entry.Element))
         {
             return;
         }
@@ -420,7 +461,17 @@ public class GumNavigationService : NavigationServiceBase
         var lifecycle = GetLifecycle(entry);
         if (lifecycle != null)
         {
-            lifecycle.Detach();
+            try
+            {
+                lifecycle.Detach();
+            }
+            catch
+            {
+                _detachFailedViews.Add(entry.Element);
+                throw;
+            }
+
+            _detachFailedViews.Remove(entry.Element);
             return;
         }
 
@@ -430,8 +481,18 @@ public class GumNavigationService : NavigationServiceBase
             return;
         }
 
-        viewModel.DetachHandlers();
+        try
+        {
+            viewModel.DetachHandlers();
+        }
+        catch
+        {
+            _detachFailedViews.Add(entry.Element);
+            throw;
+        }
+
         _attachedFallbackViews.Remove(entry.Element);
+        _detachFailedViews.Remove(entry.Element);
     }
 
     private static IGumViewLifecycle? GetLifecycle(NavigationEntry entry)

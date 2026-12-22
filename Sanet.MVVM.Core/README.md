@@ -74,7 +74,10 @@ either interface when they need to release resources.
   registration, and `AskForActionAsync`.
 - `NavigationServiceBase` is a renderer-independent abstract base for `INavigationService`
   implementations. It owns view registration, view-model caching, sync/async view-model disposal,
-  parameterless navigation resolution, and view creation via `Activator.CreateInstance`.
+  parameterless navigation resolution, and view creation via `Activator.CreateInstance`. If
+  another caller caches an instance of the requested type while `GetNewViewModelAsync<T>()` is
+  awaiting disposal of the previous instance, that cached instance is returned instead of creating
+  a second one.
 - `IResultProvider<TResult>` defines `Task<TResult> GetResultAsync()` for view models that return a
   result.
 - `UiAction` is a record with `Title`, an optional `Command`, and an optional `CommandParameter`.
@@ -87,6 +90,10 @@ either interface when they need to release resources.
   implementation. Use `Sanet.MVVM.Navigation.Avalonia` for Avalonia, or implement
   `INavigationService` yourself.
 - Always initialize `NavigationService` before a view model uses navigation.
+- `GetNewViewModel<T>()` is synchronous. For a view model implementing both `IAsyncDisposable` and
+  `IDisposable`, `IAsyncDisposable` is preferred; if its teardown does not complete synchronously,
+  it continues in the background while the replacement is returned. Use
+  `GetNewViewModelAsync<T>()` when teardown must complete before creating the replacement.
 
 ## Links
 
