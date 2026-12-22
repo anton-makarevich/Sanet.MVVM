@@ -43,13 +43,14 @@ public abstract class NavigationServiceBase : INavigationService
     /// <inheritdoc />
     public virtual async Task<T?> GetNewViewModelAsync<T>() where T : BaseViewModel
     {
-        while (_viewModels.OfType<T>().FirstOrDefault() is { } cachedViewModel)
+        var cachedViewModel = _viewModels.OfType<T>().FirstOrDefault();
+        if (cachedViewModel != null)
         {
             _viewModels.Remove(cachedViewModel);
             await DisposeViewModelAsync(cachedViewModel);
         }
 
-        return CreateViewModel<T>();
+        return _viewModels.OfType<T>().FirstOrDefault() ?? CreateViewModel<T>();
     }
 
     /// <inheritdoc />

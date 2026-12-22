@@ -55,20 +55,15 @@ public sealed class MyGumHost : IGumNavigationHost
     {
         // Style the backdrop as a dimmed, hit-test-blocking panel for your Gum theme.
         var backdrop = new Panel();
-        var backdropAdded = false;
         try
         {
             _root.AddChild(backdrop);
-            backdropAdded = true;
             _root.AddChild(content);
         }
         catch
         {
-            if (backdropAdded)
-            {
-                _root.RemoveChild(backdrop);
-            }
-
+            _root.RemoveChild(content);
+            _root.RemoveChild(backdrop);
             throw;
         }
 

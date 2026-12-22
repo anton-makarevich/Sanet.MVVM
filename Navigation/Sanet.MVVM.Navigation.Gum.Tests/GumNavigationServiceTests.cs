@@ -850,6 +850,108 @@ public class GumNavigationServiceTests
             log);
     }
 
+    [Fact]
+    public async Task NavigateBackRestoresCurrentWhenTargetCleanupThrows()
+    {
+        _sut.RegisterViews(typeof(PlainTestView), typeof(ToggleThrowingDetachVm));
+        var first = new ToggleThrowingDetachVm();
+        var second = new ToggleThrowingDetachVm();
+        var third = new ToggleThrowingDetachVm();
+
+        await _sut.NavigateToViewModelAsync(first);
+        await _sut.NavigateToViewModelAsync(second);
+        var secondView = _host.CurrentScreen;
+        await _sut.NavigateToViewModelAsync(third);
+        var thirdView = _host.CurrentScreen;
+        second.ThrowOnDetach = true;
+        _host.ThrowOnScreenSetFor = secondView;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _sut.NavigateBackAsync());
+
+        Assert.Equal("Screen set failed", exception.Message);
+        Assert.Same(thirdView, _host.CurrentScreen);
+        Assert.Equal(2, second.AttachCount);
+        Assert.Equal(2, second.DetachCount);
+        Assert.Equal(1, third.DetachCount);
+        Assert.Equal(2, third.AttachCount);
+    }
+
+    [Fact]
+    public async Task NavigateToRootRestoresCurrentWhenTargetCleanupThrows()
+    {
+        _sut.RegisterViews(typeof(PlainTestView), typeof(ToggleThrowingDetachVm));
+        var first = new ToggleThrowingDetachVm();
+        var second = new ToggleThrowingDetachVm();
+        var third = new ToggleThrowingDetachVm();
+
+        await _sut.NavigateToViewModelAsync(first);
+        var firstView = _host.CurrentScreen;
+        await _sut.NavigateToViewModelAsync(second);
+        await _sut.NavigateToViewModelAsync(third);
+        var thirdView = _host.CurrentScreen;
+        first.ThrowOnDetach = true;
+        _host.ThrowOnScreenSetFor = firstView;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _sut.NavigateToRootAsync());
+
+        Assert.Equal("Screen set failed", exception.Message);
+        Assert.Same(thirdView, _host.CurrentScreen);
+        Assert.Equal(2, first.AttachCount);
+        Assert.Equal(2, first.DetachCount);
+        Assert.Equal(1, third.DetachCount);
+        Assert.Equal(2, third.AttachCount);
+    }
+
+    [Fact]
+    public async Task CloseRestoresAttachmentWhenScreenClearFails()
+    {
+        _sut.RegisterViews(typeof(LifecycleTestView<FirstVm>), typeof(FirstVm));
+        var first = new FirstVm();
+        await _sut.NavigateToViewModelAsync(first);
+        var firstView = _host.CurrentScreen;
+        _host.ThrowOnNullScreenSet = true;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.CloseAsync());
+
+        Assert.Equal("Screen set failed", exception.Message);
+        Assert.Same(firstView, _host.CurrentScreen);
+        Assert.Equal(2, first.AttachCount);
+        Assert.Equal(1, first.DetachCount);
+
+        _host.ThrowOnNullScreenSet = false;
+        await _sut.CloseAsync();
+
+        Assert.Null(_host.CurrentScreen);
+        Assert.Equal(2, first.DetachCount);
+    }
+
+    [Fact]
+    public async Task CloseDoesNotInferAttachmentAfterFailedRestore()
+    {
+        _sut.RegisterViews(typeof(PlainTestView), typeof(ToggleThrowingDetachVm));
+        var viewModel = new ToggleThrowingDetachVm();
+        await _sut.NavigateToViewModelAsync(viewModel);
+        Assert.Equal(1, viewModel.AttachCount);
+
+        _host.ThrowOnNullScreenSet = true;
+        viewModel.ThrowOnAttach = true;
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _sut.CloseAsync());
+
+        Assert.Equal("Screen set failed", exception.Message);
+        Assert.NotNull(_host.CurrentScreen);
+        Assert.Equal(1, viewModel.DetachCount);
+        Assert.Equal(2, viewModel.AttachCount);
+
+        _host.ThrowOnNullScreenSet = false;
+        viewModel.ThrowOnAttach = false;
+        await _sut.CloseAsync();
+
+        Assert.Null(_host.CurrentScreen);
+        Assert.Equal(1, viewModel.DetachCount);
+    }
+
     private sealed class TestServiceProvider : IServiceProvider
     {
         private readonly Dictionary<Type, Func<object?>> _factories = new();
@@ -881,6 +983,7 @@ public class GumNavigationServiceTests
         public int OverlayRemoveOutsideDispatchCount { get; private set; }
         public List<FrameworkElement> Overlays { get; } = new();
         public FrameworkElement? ThrowOnScreenSetFor { get; set; }
+        public bool ThrowOnNullScreenSet { get; set; }
         private bool IsExecutingAction { get; set; }
 
         public FrameworkElement? CurrentScreen
@@ -897,7 +1000,8 @@ public class GumNavigationServiceTests
                     ScreenSetOutsideDispatchCount++;
                 }
 
-                if (ThrowOnScreenSetFor != null && ReferenceEquals(value, ThrowOnScreenSetFor))
+                if ((value == null && ThrowOnNullScreenSet) ||
+                    (ThrowOnScreenSetFor != null && ReferenceEquals(value, ThrowOnScreenSetFor)))
                 {
                     throw new InvalidOperationException("Screen set failed");
                 }
@@ -1178,7 +1282,17 @@ public class GumNavigationServiceTests
         {
         }
 
+        public bool ThrowOnAttach { get; set; }
         public bool ThrowOnDetach { get; set; }
+
+        public override void AttachHandlers()
+        {
+            base.AttachHandlers();
+            if (ThrowOnAttach)
+            {
+                throw new InvalidOperationException("attach failed");
+            }
+        }
 
         public override void DetachHandlers()
         {

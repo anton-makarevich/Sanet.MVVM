@@ -135,7 +135,7 @@ public class NavigationServiceBaseTests
     }
 
     [Fact]
-    public async Task GetNewViewModelAsyncReplacesViewModelCachedWhileDisposalIsPending()
+    public async Task GetNewViewModelAsyncReusesViewModelCachedWhileDisposalIsPending()
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _provider.Register(() => new GatedAsyncDisposableVm(gate));
@@ -152,10 +152,9 @@ public class NavigationServiceBaseTests
         gate.SetResult();
         var refreshed = await refreshTask;
 
-        Assert.NotNull(refreshed);
-        Assert.NotSame(first, refreshed);
-        Assert.NotSame(raced, refreshed);
-        Assert.Equal(1, raced.DisposeAsyncCount);
+        Assert.Same(raced, refreshed);
+        Assert.Equal(0, raced.DisposeAsyncCount);
+        Assert.Equal(1, first.DisposeAsyncCount);
         Assert.Same(refreshed, _sut.GetViewModel<GatedAsyncDisposableVm>());
     }
 

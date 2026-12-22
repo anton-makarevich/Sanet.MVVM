@@ -21,6 +21,7 @@ public class GumNavigationService : NavigationServiceBase
     private readonly IGumActionDialogFactory _actionDialogFactory;
     private readonly Stack<NavigationEntry> _backViewStack = new();
     private readonly HashSet<FrameworkElement> _attachedFallbackViews = new();
+    private bool _hasRecordedInitialHostScreen;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GumNavigationService"/> class.
@@ -122,8 +123,26 @@ public class GumNavigationService : NavigationServiceBase
                 return;
             }
 
-            DetachEntry(CreateEntry(currentElement));
-            _host.CurrentScreen = null;
+            var currentEntry = CreateEntry(currentElement);
+            DetachEntry(currentEntry);
+            try
+            {
+                _host.CurrentScreen = null;
+            }
+            catch
+            {
+                try
+                {
+                    AttachEntry(currentEntry);
+                    _host.CurrentScreen = currentEntry.Element;
+                }
+                catch
+                {
+                    // Preserve the original screen clear failure.
+                }
+
+                throw;
+            }
         });
     }
 
@@ -155,9 +174,16 @@ public class GumNavigationService : NavigationServiceBase
             }
             catch
             {
-                if (rootEntryAttached)
+                try
                 {
-                    DetachEntry(rootEntry);
+                    if (rootEntryAttached)
+                    {
+                        DetachEntry(rootEntry);
+                    }
+                }
+                catch
+                {
+                    // Preserve the original navigation failure.
                 }
 
                 if (currentEntry != null)
@@ -304,9 +330,16 @@ public class GumNavigationService : NavigationServiceBase
         }
         catch
         {
-            if (previousEntryAttached)
+            try
             {
-                DetachEntry(previousEntry);
+                if (previousEntryAttached)
+                {
+                    DetachEntry(previousEntry);
+                }
+            }
+            catch
+            {
+                // Preserve the original navigation failure.
             }
 
             if (currentEntry != null)
@@ -344,9 +377,13 @@ public class GumNavigationService : NavigationServiceBase
     {
         var view = element as IBaseView;
         var viewModel = view?.ViewModel as BaseViewModel;
-        if (viewModel != null && element is not IGumViewLifecycle && view is not IGumViewLifecycle)
+        if (!_hasRecordedInitialHostScreen)
         {
-            _attachedFallbackViews.Add(element);
+            _hasRecordedInitialHostScreen = true;
+            if (viewModel != null && element is not IGumViewLifecycle && view is not IGumViewLifecycle)
+            {
+                _attachedFallbackViews.Add(element);
+            }
         }
 
         return new NavigationEntry(element, view, viewModel);
