@@ -69,8 +69,9 @@ view.Detach();   // calls viewModel.DetachHandlers()
   them with `Activator.CreateInstance`.
 - The package is renderer-neutral and host-neutral. It references only `Sanet.MVVM.Core` and
   `FlatRedBall.GumCommon`; the host is still responsible for initializing Gum and its renderer.
-- Gum navigation is planned as a separate package, but is not included yet; hosts must currently
-  provide navigation and lifecycle integration.
+- Gum navigation is provided by the separate `Sanet.MVVM.Navigation.Gum` package
+  (`GumNavigationService` and `IGumNavigationHost`). This package does not initialize Gum or provide
+  navigation by itself.
 
 ## Links
 
