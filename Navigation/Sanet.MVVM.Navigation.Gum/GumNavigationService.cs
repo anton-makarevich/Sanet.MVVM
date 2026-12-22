@@ -89,10 +89,16 @@ public class GumNavigationService : NavigationServiceBase
                 var wasShown = overlayShown;
                 await _host.InvokeAsync(() =>
                 {
-                    DetachEntry(entryToRemove);
-                    if (wasShown)
+                    try
                     {
-                        _host.RemoveOverlay(entryToRemove.Element);
+                        DetachEntry(entryToRemove);
+                    }
+                    finally
+                    {
+                        if (wasShown)
+                        {
+                            _host.RemoveOverlay(entryToRemove.Element);
+                        }
                     }
                 });
             }
@@ -140,13 +146,20 @@ public class GumNavigationService : NavigationServiceBase
                 DetachEntry(currentEntry);
             }
 
+            var rootEntryAttached = false;
             try
             {
                 AttachEntry(rootEntry);
+                rootEntryAttached = true;
                 _host.CurrentScreen = rootEntry.Element;
             }
             catch
             {
+                if (rootEntryAttached)
+                {
+                    DetachEntry(rootEntry);
+                }
+
                 if (currentEntry != null)
                 {
                     try
@@ -182,9 +195,15 @@ public class GumNavigationService : NavigationServiceBase
             {
                 _host.ShowOverlay(createdDialog.Content);
                 overlayShown = true;
+                createdDialog.Content.IsFocused = true;
             }
             catch
             {
+                if (overlayShown)
+                {
+                    _host.RemoveOverlay(createdDialog.Content);
+                }
+
                 dialog = null;
                 throw;
             }
@@ -276,13 +295,20 @@ public class GumNavigationService : NavigationServiceBase
             DetachEntry(currentEntry);
         }
 
+        var previousEntryAttached = false;
         try
         {
             AttachEntry(previousEntry);
+            previousEntryAttached = true;
             _host.CurrentScreen = previousEntry.Element;
         }
         catch
         {
+            if (previousEntryAttached)
+            {
+                DetachEntry(previousEntry);
+            }
+
             if (currentEntry != null)
             {
                 try
@@ -314,10 +340,16 @@ public class GumNavigationService : NavigationServiceBase
         return new NavigationEntry(element, view, viewModel);
     }
 
-    private static NavigationEntry CreateEntry(FrameworkElement element)
+    private NavigationEntry CreateEntry(FrameworkElement element)
     {
         var view = element as IBaseView;
-        return new NavigationEntry(element, view, view?.ViewModel as BaseViewModel);
+        var viewModel = view?.ViewModel as BaseViewModel;
+        if (viewModel != null && element is not IGumViewLifecycle && view is not IGumViewLifecycle)
+        {
+            _attachedFallbackViews.Add(element);
+        }
+
+        return new NavigationEntry(element, view, viewModel);
     }
 
     private void AttachEntry(NavigationEntry entry)
@@ -356,12 +388,13 @@ public class GumNavigationService : NavigationServiceBase
         }
 
         var viewModel = entry.ViewModel;
-        if (viewModel == null || !_attachedFallbackViews.Remove(entry.Element))
+        if (viewModel == null || !_attachedFallbackViews.Contains(entry.Element))
         {
             return;
         }
 
         viewModel.DetachHandlers();
+        _attachedFallbackViews.Remove(entry.Element);
     }
 
     private static IGumViewLifecycle? GetLifecycle(NavigationEntry entry)

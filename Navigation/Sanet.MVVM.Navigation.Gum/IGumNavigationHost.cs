@@ -25,12 +25,20 @@ public interface IGumNavigationHost
     /// hit-test-blocking backdrop.
     /// </summary>
     /// <param name="content">The overlay content element to display.</param>
+    /// <remarks>
+    /// If this method throws, it must roll back any partially presented backdrop or content before
+    /// propagating the exception.
+    /// </remarks>
     void ShowOverlay(FrameworkElement content);
 
     /// <summary>
     /// Removes a previously shown overlay and its backdrop.
     /// </summary>
     /// <param name="content">The overlay content element previously passed to <see cref="ShowOverlay"/>.</param>
+    /// <remarks>
+    /// If this method throws, the host must still complete the removal (or otherwise leave no overlay
+    /// or input-blocking backdrop behind); the navigation service does not retry cleanup.
+    /// </remarks>
     void RemoveOverlay(FrameworkElement content);
 
     /// <summary>

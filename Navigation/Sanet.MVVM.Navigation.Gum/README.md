@@ -16,13 +16,14 @@ screen, modal overlay presentation (including a dimmed hit-test-blocking backdro
 to the Gum/game-loop thread.
 
 ```csharp
+using System.Collections.Concurrent;
 using Gum.Forms.Controls;
 using Sanet.MVVM.Navigation.Gum;
 
 public sealed class MyGumHost : IGumNavigationHost
 {
     private readonly Panel _root;
-    private readonly Queue<(Action Action, TaskCompletionSource Completion)> _pending = new();
+    private readonly ConcurrentQueue<(Action Action, TaskCompletionSource Completion)> _pending = new();
     private readonly Dictionary<FrameworkElement, FrameworkElement> _overlayBackdrops = new();
     private FrameworkElement? _currentScreen;
 
@@ -54,9 +55,24 @@ public sealed class MyGumHost : IGumNavigationHost
     {
         // Style the backdrop as a dimmed, hit-test-blocking panel for your Gum theme.
         var backdrop = new Panel();
+        var backdropAdded = false;
+        try
+        {
+            _root.AddChild(backdrop);
+            backdropAdded = true;
+            _root.AddChild(content);
+        }
+        catch
+        {
+            if (backdropAdded)
+            {
+                _root.RemoveChild(backdrop);
+            }
+
+            throw;
+        }
+
         _overlayBackdrops[content] = backdrop;
-        _root.AddChild(backdrop);
-        _root.AddChild(content);
     }
 
     public void RemoveOverlay(FrameworkElement content)
@@ -102,11 +118,16 @@ Host implementation expectations:
 - `InvokeAsync` must marshal `action` to the Gum/game-loop thread and return a task that completes
   after `action` has run. Do not assume `SynchronizationContext.Current` is set.
 - `ShowOverlay` must place the supplied content above the current screen with a modal backdrop
-  that blocks input to the screen underneath.
-- `RemoveOverlay` must remove the earlier supplied content and its backdrop.
+  that blocks input to the screen underneath. If it throws, it must roll back any partially added
+  content or backdrop before propagating the exception.
+- `RemoveOverlay` must remove the earlier supplied content and its backdrop. If it throws, the host
+  must still complete the cleanup (or otherwise leave no overlay or input-blocking backdrop behind);
+  the navigation service does not retry removal.
 - A host may start with no current screen or with an initial `IBaseView` already shown. If an
   initial screen is present, the navigation service pushes it onto the back stack when navigating
-  forward.
+  forward. The host owns attaching the initial screen before handing it over: call `Attach()` for
+  `IGumViewLifecycle` views, or `AttachHandlers()` on the view model for plain `IBaseView`
+  implementations. The navigation service owns detaching and reattaching it after that.
 
 ## Minimal usage
 

@@ -135,6 +135,31 @@ public class NavigationServiceBaseTests
     }
 
     [Fact]
+    public async Task GetNewViewModelAsyncReplacesViewModelCachedWhileDisposalIsPending()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _provider.Register(() => new GatedAsyncDisposableVm(gate));
+        var first = await _sut.GetNewViewModelAsync<GatedAsyncDisposableVm>();
+        Assert.NotNull(first);
+
+        var refreshTask = _sut.GetNewViewModelAsync<GatedAsyncDisposableVm>();
+        await Task.Delay(50);
+        var raced = _sut.GetViewModel<GatedAsyncDisposableVm>();
+        Assert.NotNull(raced);
+        Assert.NotSame(first, raced);
+        Assert.False(refreshTask.IsCompleted);
+
+        gate.SetResult();
+        var refreshed = await refreshTask;
+
+        Assert.NotNull(refreshed);
+        Assert.NotSame(first, refreshed);
+        Assert.NotSame(raced, refreshed);
+        Assert.Equal(1, raced.DisposeAsyncCount);
+        Assert.Same(refreshed, _sut.GetViewModel<GatedAsyncDisposableVm>());
+    }
+
+    [Fact]
     public async Task GetNewViewModelSwallowsDisposalFailures()
     {
         _provider.Register(() => new ThrowingSyncDisposableVm());
