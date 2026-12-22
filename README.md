@@ -16,6 +16,7 @@ view models and view mappings, and install an initial `IBaseView`.
 | [Sanet.MVVM.Views.Gum](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Views/Sanet.MVVM.Views.Gum/README.md) | Typed Gum Forms base view (`BaseView<TViewModel>`) with explicit `Attach()`/`Detach()` lifecycle |
 | [Sanet.MVVM.DI.Avalonia](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/DI/Sanet.MVVM.DI.Avalonia/README.md) | `AppBuilder` hook that stores an `IServiceCollection` in application resources |
 | [Sanet.MVVM.Navigation.Avalonia](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Navigation/Sanet.MVVM.Navigation.Avalonia/README.md) | `INavigationService` implementations for Avalonia desktop and single-view lifetimes |
+| [Sanet.MVVM.Navigation.Gum](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/Navigation/Sanet.MVVM.Navigation.Gum/README.md) | `INavigationService` implementation for Gum Forms hosts (`GumNavigationService`, `IGumNavigationHost`) |
 | [Sanet.MVVM.ExternalNavigation.Android](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/ExternalNavigation/Sanet.MVVM.ExternalNavigation.Android/README.md) | Android implementation of `IExternalNavigationService` using intents |
 | [Sanet.MVVM.ExternalNavigation.Browser](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/ExternalNavigation/Sanet.MVVM.ExternalNavigation.Browser/README.md) | Browser (WASM) implementation of `IExternalNavigationService` using `window.open` |
 | [Sanet.MVVM.ExternalNavigation.Desktop](https://github.com/anton-makarevich/Sanet.MVVM/blob/main/ExternalNavigation/Sanet.MVVM.ExternalNavigation.Desktop/README.md) | Desktop implementation of `IExternalNavigationService` using OS-specific shell commands |
@@ -31,6 +32,7 @@ dotnet add package Sanet.MVVM.Views.Avalonia
 dotnet add package Sanet.MVVM.Views.Gum
 dotnet add package Sanet.MVVM.DI.Avalonia
 dotnet add package Sanet.MVVM.Navigation.Avalonia
+dotnet add package Sanet.MVVM.Navigation.Gum
 dotnet add package Sanet.MVVM.ExternalNavigation.Android
 dotnet add package Sanet.MVVM.ExternalNavigation.Browser
 dotnet add package Sanet.MVVM.ExternalNavigation.Desktop
@@ -43,11 +45,13 @@ dotnet add package Sanet.MVVM.ExternalNavigation.iOS
    `IExternalNavigationService`.
 2. The application builds and owns the `IServiceProvider`.
 3. The application creates `NavigationService` (classic desktop lifetime) or
-   `SingleViewNavigationService` (single-view lifetime).
+   `SingleViewNavigationService` (single-view lifetime) for Avalonia, or implements
+   `IGumNavigationHost` and creates `GumNavigationService` for a Gum Forms host.
 4. The application calls `RegisterViews(viewType, viewModelType)` for each view/view-model pair.
-5. The host shows an initial `IBaseView` so the navigation service can find the current view and its
-   `TopLevel`.
-6. View models navigate with `ShowViewModelAsync`, `ShowViewModelForResultAsync`, or
+   For Avalonia, the host shows an initial `IBaseView` so the navigation service can find the current
+   view and its `TopLevel`. A Gum host may start with no screen or with an initial Gum view; the
+   navigation service pushes an existing initial screen onto the back stack.
+5. View models navigate with `ShowViewModelAsync`, `ShowViewModelForResultAsync`, or
    `AskForActionAsync`.
 
 `Sanet.MVVM.DI.Avalonia` only stores the `IServiceCollection` in Avalonia application resources. It does
@@ -55,10 +59,11 @@ not build the provider and does not register navigation; the application still h
 
 For Gum-backed hosts, `Sanet.MVVM.Views.Gum` provides `BaseView<TViewModel>` and the explicit
 `IGumViewLifecycle` contract (`Attach()`/`Detach()`). Gum Forms has no reliable visual-tree
-attached/detached events, so the Gum host or navigation service must call `Attach()` on show and
-`Detach()` on hide. The Gum views package is renderer-neutral and does not initialize Gum or provide
-navigation by itself. The `NavigationService` and `SingleViewNavigationService` steps above apply to
-Avalonia hosts only; a Gum host must currently provide a navigation service that accepts Gum views.
+attached/detached events, so the navigation service calls `Attach()` on show and `Detach()` on hide.
+`Sanet.MVVM.Navigation.Gum` provides `GumNavigationService` and `IGumNavigationHost`: implement the
+host contract in your renderer/game project to manage the current screen, modal overlay backdrop,
+and marshalling to the Gum/game-loop thread. The Gum packages are renderer-neutral and do not
+initialize Gum or reference MonoGame or Avalonia.
 
 ## Build and test
 

@@ -8,8 +8,10 @@ public interface INavigationService
     T? GetNewViewModel<T>() where T : BaseViewModel;
 
     /// <summary>
-    /// Removes any cached ViewModel of type <typeparamref name="T"/>, awaiting its disposal
-    /// (async or sync, as implemented), then returns a freshly created instance.
+    /// Removes any cached ViewModel of type <typeparamref name="T"/> and awaits its disposal
+    /// (async or sync, as implemented), then returns a freshly created instance. If another
+    /// caller caches an instance of <typeparamref name="T"/> while disposal is pending, that
+    /// cached instance is returned instead of creating another one.
     /// </summary>
     Task<T?> GetNewViewModelAsync<T>() where T : BaseViewModel;
 

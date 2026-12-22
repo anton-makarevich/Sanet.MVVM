@@ -4,7 +4,7 @@ using Sanet.MVVM.Core.Views;
 
 namespace Sanet.MVVM.Navigation.Avalonia.Services;
 
-public class SingleViewNavigationService : BaseNavigationService
+public class SingleViewNavigationService : CommonNavigationService
 {
 
     private readonly ContentControl _mainView;
