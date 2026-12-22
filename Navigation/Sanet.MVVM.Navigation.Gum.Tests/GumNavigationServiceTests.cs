@@ -970,6 +970,39 @@ public class GumNavigationServiceTests
     }
 
     [Fact]
+    public async Task ShowViewModelForResultPreservesResultFaultWhenOverlayRemovalThrows()
+    {
+        _sut.RegisterViews(typeof(LifecycleTestView<ResultVm<string>>), typeof(ResultVm<string>));
+        var viewModel = new ResultVm<string>
+        {
+            ResultTask = Task.FromException<string>(new InvalidOperationException("result failed"))
+        };
+        _host.ThrowOnOverlayRemove = true;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _sut.ShowViewModelForResultAsync<ResultVm<string>, string>(viewModel));
+
+        Assert.Equal("result failed", exception.Message);
+        Assert.Empty(_host.Overlays);
+        Assert.Equal(1, _host.OverlayRemoveInsideDispatchCount);
+    }
+
+    [Fact]
+    public async Task ShowViewModelForResultPropagatesOverlayRemovalFailureOnSuccess()
+    {
+        _sut.RegisterViews(typeof(LifecycleTestView<ResultVm<string>>), typeof(ResultVm<string>));
+        var viewModel = new ResultVm<string> { ResultTask = Task.FromResult("done") };
+        _host.ThrowOnOverlayRemove = true;
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _sut.ShowViewModelForResultAsync<ResultVm<string>, string>(viewModel));
+
+        Assert.Equal("remove failed", exception.Message);
+        Assert.Empty(_host.Overlays);
+        Assert.Equal(1, _host.OverlayRemoveInsideDispatchCount);
+    }
+
+    [Fact]
     public async Task ForwardNavigationRestoresCurrentWhenDestinationCleanupThrows()
     {
         _sut.RegisterViews(typeof(PlainTestView), typeof(ToggleThrowingDetachVm));
@@ -1025,6 +1058,7 @@ public class GumNavigationServiceTests
         public FrameworkElement? ThrowOnScreenSetFor { get; set; }
         public bool ThrowOnNullScreenSet { get; set; }
         public bool ThrowOnNextScreenSet { get; set; }
+        public bool ThrowOnOverlayRemove { get; set; }
         private bool IsExecutingAction { get; set; }
 
         public FrameworkElement? CurrentScreen
@@ -1090,6 +1124,11 @@ public class GumNavigationServiceTests
             if (!Overlays.Remove(content))
             {
                 throw new InvalidOperationException("Overlay was not shown");
+            }
+
+            if (ThrowOnOverlayRemove)
+            {
+                throw new InvalidOperationException("remove failed");
             }
         }
 

@@ -82,41 +82,25 @@ public class GumNavigationService : NavigationServiceBase
                     // Preserve the overlay presentation failure.
                 }
 
+                ReleaseEntryTracking(createdEntry);
                 entry = null;
                 throw;
             }
         });
 
+        TResult result;
         try
         {
-            return await viewModel.GetResultAsync();
+            result = await viewModel.GetResultAsync();
         }
-        finally
+        catch
         {
-            if (entry != null)
-            {
-                var entryToRemove = entry;
-                var wasShown = overlayShown;
-                await _host.InvokeAsync(() =>
-                {
-                    try
-                    {
-                        DetachEntry(entryToRemove);
-                    }
-                    catch
-                    {
-                        // Teardown failures must not replace the result or its failure.
-                    }
-                    finally
-                    {
-                        if (wasShown)
-                        {
-                            _host.RemoveOverlay(entryToRemove.Element);
-                        }
-                    }
-                });
-            }
+            await CleanupResultOverlayAsync(entry, overlayShown, suppressCleanupFailure: true);
+            throw;
         }
+
+        await CleanupResultOverlayAsync(entry, overlayShown, suppressCleanupFailure: false);
+        return result;
     }
 
     /// <inheritdoc />
@@ -305,6 +289,10 @@ public class GumNavigationService : NavigationServiceBase
             {
                 // Preserve the original navigation failure.
             }
+            finally
+            {
+                ReleaseEntryTracking(newEntry);
+            }
 
             if (currentEntry != null)
             {
@@ -410,6 +398,53 @@ public class GumNavigationService : NavigationServiceBase
         }
 
         return new NavigationEntry(element, view, viewModel);
+    }
+
+    private async Task CleanupResultOverlayAsync(
+        NavigationEntry? entry,
+        bool overlayShown,
+        bool suppressCleanupFailure)
+    {
+        if (entry == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _host.InvokeAsync(() =>
+            {
+                try
+                {
+                    DetachEntry(entry);
+                }
+                catch
+                {
+                    // Teardown failures must not replace the result or its failure.
+                }
+                finally
+                {
+                    if (overlayShown)
+                    {
+                        _host.RemoveOverlay(entry.Element);
+                    }
+                }
+            });
+        }
+        catch when (suppressCleanupFailure)
+        {
+            // Preserve the result failure.
+        }
+        finally
+        {
+            ReleaseEntryTracking(entry);
+        }
+    }
+
+    private void ReleaseEntryTracking(NavigationEntry entry)
+    {
+        _attachedFallbackViews.Remove(entry.Element);
+        _detachFailedViews.Remove(entry.Element);
     }
 
     private void AttachEntry(NavigationEntry entry)
