@@ -57,7 +57,8 @@ For Gum-backed hosts, `Sanet.MVVM.Views.Gum` provides `BaseView<TViewModel>` and
 `IGumViewLifecycle` contract (`Attach()`/`Detach()`). Gum Forms has no reliable visual-tree
 attached/detached events, so the Gum host or navigation service must call `Attach()` on show and
 `Detach()` on hide. The Gum views package is renderer-neutral and does not initialize Gum or provide
-navigation by itself.
+navigation by itself. The `NavigationService` and `SingleViewNavigationService` steps above apply to
+Avalonia hosts only; a Gum host must currently provide a navigation service that accepts Gum views.
 
 ## Build and test
 

@@ -6,7 +6,7 @@
         <Nullable>enable</Nullable>
         <PackageId>Sanet.MVVM.Views.Gum</PackageId>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
-        <Version>1.8.26122100</Version>
+        <Version>1.8.612210</Version>
         <Authors>Anton Makarevich</Authors>
         <Company>Anton Makarevich</Company>
         <Description>Gum Forms BaseView for Sanet MVVM</Description>

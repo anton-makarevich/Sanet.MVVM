@@ -17,6 +17,7 @@ public abstract class BaseView<TViewModel> : Panel, IBaseView<TViewModel>, IGumV
     where TViewModel : BaseViewModel
 {
     private bool _isAttached;
+    private TViewModel? _attachedViewModel;
 
     /// <summary>
     /// Gets or sets the view model hosted by this view.
@@ -35,23 +36,15 @@ public abstract class BaseView<TViewModel> : Panel, IBaseView<TViewModel>, IGumV
             if (ReferenceEquals(field, value))
             {
                 BindingContext = value;
-                OnViewModelSet();
+                RunOnViewModelSet();
                 return;
             }
 
-            if (_isAttached)
-            {
-                field?.DetachHandlers();
-            }
+            DetachAttachedViewModel();
 
             field = value;
             BindingContext = value;
-            OnViewModelSet();
-
-            if (_isAttached)
-            {
-                field?.AttachHandlers();
-            }
+            RunOnViewModelSet();
         }
     }
 
@@ -69,11 +62,20 @@ public abstract class BaseView<TViewModel> : Panel, IBaseView<TViewModel>, IGumV
     {
         if (_isAttached)
         {
+            AttachCurrentViewModel();
             return;
         }
 
         _isAttached = true;
-        ViewModel?.AttachHandlers();
+        try
+        {
+            AttachCurrentViewModel();
+        }
+        catch
+        {
+            _isAttached = false;
+            throw;
+        }
     }
 
     /// <summary>
@@ -88,7 +90,15 @@ public abstract class BaseView<TViewModel> : Panel, IBaseView<TViewModel>, IGumV
         }
 
         _isAttached = false;
-        ViewModel?.DetachHandlers();
+        try
+        {
+            DetachAttachedViewModel();
+        }
+        catch
+        {
+            _isAttached = true;
+            throw;
+        }
     }
 
     /// <summary>
@@ -97,5 +107,61 @@ public abstract class BaseView<TViewModel> : Panel, IBaseView<TViewModel>, IGumV
     /// </summary>
     protected virtual void OnViewModelSet()
     {
+    }
+
+    private void RunOnViewModelSet()
+    {
+        try
+        {
+            OnViewModelSet();
+        }
+        finally
+        {
+            AttachCurrentViewModel();
+        }
+    }
+
+    private void AttachCurrentViewModel()
+    {
+        if (!_isAttached)
+        {
+            return;
+        }
+
+        var viewModel = ViewModel;
+        if (viewModel == null || ReferenceEquals(_attachedViewModel, viewModel))
+        {
+            return;
+        }
+
+        _attachedViewModel = viewModel;
+        try
+        {
+            viewModel.AttachHandlers();
+        }
+        catch
+        {
+            if (ReferenceEquals(_attachedViewModel, viewModel))
+            {
+                _attachedViewModel = null;
+            }
+
+            throw;
+        }
+    }
+
+    private void DetachAttachedViewModel()
+    {
+        var viewModel = _attachedViewModel;
+        if (viewModel == null)
+        {
+            return;
+        }
+
+        viewModel.DetachHandlers();
+        if (ReferenceEquals(_attachedViewModel, viewModel))
+        {
+            _attachedViewModel = null;
+        }
     }
 }

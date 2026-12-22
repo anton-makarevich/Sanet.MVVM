@@ -328,9 +328,158 @@ public class BaseViewTests
         Assert.Null(view.BindingContext);
     }
 
+    [Fact]
+    public void OnViewModelSetCallingAttachDoesNotAttachHandlersTwice()
+    {
+        var viewModel = new TestViewModel();
+        var view = new AttachInOnViewModelSetView
+        {
+            ViewModel = viewModel
+        };
+
+        Assert.Equal(1, viewModel.AttachCount);
+        Assert.Equal(0, viewModel.DetachCount);
+
+        view.Detach();
+
+        Assert.Equal(1, viewModel.DetachCount);
+    }
+
+    [Fact]
+    public void ReentrantViewModelReplacementInOnViewModelSetAttachesOnlyLatestViewModel()
+    {
+        var initialViewModel = new TestViewModel();
+        var intermediateViewModel = new TestViewModel();
+        var finalViewModel = new TestViewModel();
+        var view = new ReplacingViewModelInOnViewModelSetView
+        {
+            ViewModel = initialViewModel
+        };
+        view.Attach();
+        view.Replacement = finalViewModel;
+
+        view.ViewModel = intermediateViewModel;
+
+        Assert.Equal(1, initialViewModel.AttachCount);
+        Assert.Equal(1, initialViewModel.DetachCount);
+        Assert.Equal(0, intermediateViewModel.AttachCount);
+        Assert.Equal(0, intermediateViewModel.DetachCount);
+        Assert.Equal(1, finalViewModel.AttachCount);
+        Assert.Equal(0, finalViewModel.DetachCount);
+        Assert.Same(finalViewModel, view.ViewModel);
+        Assert.Same(finalViewModel, view.BindingContext);
+
+        view.Detach();
+
+        Assert.Equal(1, finalViewModel.DetachCount);
+    }
+
+    [Fact]
+    public void AttachHandlersFailureRestoresAttachmentStateSoAttachCanBeRetried()
+    {
+        var viewModel = new TestViewModel
+        {
+            ThrowOnAttach = true
+        };
+        var view = new TestView
+        {
+            ViewModel = viewModel
+        };
+
+        Assert.Throws<InvalidOperationException>(() => view.Attach());
+        Assert.Equal(1, viewModel.AttachAttempts);
+        Assert.Equal(0, viewModel.AttachCount);
+
+        viewModel.ThrowOnAttach = false;
+        view.Attach();
+        view.Attach();
+
+        Assert.Equal(2, viewModel.AttachAttempts);
+        Assert.Equal(1, viewModel.AttachCount);
+
+        view.Detach();
+        Assert.Equal(1, viewModel.DetachCount);
+    }
+
+    [Fact]
+    public void DetachHandlersFailureRestoresAttachmentStateSoDetachCanBeRetried()
+    {
+        var viewModel = new TestViewModel();
+        var view = new TestView
+        {
+            ViewModel = viewModel
+        };
+        view.Attach();
+        viewModel.ThrowOnDetach = true;
+
+        Assert.Throws<InvalidOperationException>(() => view.Detach());
+        Assert.Equal(1, viewModel.DetachAttempts);
+        Assert.Equal(0, viewModel.DetachCount);
+
+        view.Attach();
+        Assert.Equal(1, viewModel.AttachCount);
+
+        viewModel.ThrowOnDetach = false;
+        view.Detach();
+        view.Detach();
+
+        Assert.Equal(2, viewModel.DetachAttempts);
+        Assert.Equal(1, viewModel.DetachCount);
+    }
+
+    [Fact]
+    public void OnViewModelSetFailureWhileAttachedKeepsNewViewModelAttachedAndRecoverable()
+    {
+        var oldViewModel = new TestViewModel();
+        var newViewModel = new TestViewModel();
+        var view = new TestView
+        {
+            ViewModel = oldViewModel
+        };
+        view.Attach();
+        view.ThrowOnNextViewModelSet = true;
+
+        Assert.Throws<InvalidOperationException>(() => view.ViewModel = newViewModel);
+
+        Assert.Same(newViewModel, view.ViewModel);
+        Assert.Same(newViewModel, view.BindingContext);
+        Assert.Equal(1, oldViewModel.DetachCount);
+        Assert.Equal(1, newViewModel.AttachCount);
+
+        view.ViewModel = newViewModel;
+
+        Assert.Equal(1, newViewModel.AttachCount);
+        Assert.Equal(0, newViewModel.DetachCount);
+
+        view.Detach();
+
+        Assert.Equal(1, newViewModel.DetachCount);
+    }
+
+    [Fact]
+    public void OnViewModelSetFailureWhileDetachedKeepsViewModelReachableForAttach()
+    {
+        var viewModel = new TestViewModel();
+        var view = new TestView
+        {
+            ThrowOnNextViewModelSet = true
+        };
+
+        Assert.Throws<InvalidOperationException>(() => view.ViewModel = viewModel);
+
+        Assert.Same(viewModel, view.ViewModel);
+        Assert.Equal(0, viewModel.AttachCount);
+
+        view.Attach();
+
+        Assert.Equal(1, viewModel.AttachCount);
+    }
+
     private class TestView : BaseView<TestViewModel>
     {
         public int OnViewModelSetCount { get; private set; }
+
+        public bool ThrowOnNextViewModelSet { get; set; }
 
         public List<object?> BindingContextSeenInOnViewModelSet { get; } = new();
 
@@ -338,6 +487,32 @@ public class BaseViewTests
         {
             OnViewModelSetCount++;
             BindingContextSeenInOnViewModelSet.Add(BindingContext);
+            if (ThrowOnNextViewModelSet)
+            {
+                ThrowOnNextViewModelSet = false;
+                throw new InvalidOperationException("OnViewModelSet failed");
+            }
+        }
+    }
+
+    private sealed class AttachInOnViewModelSetView : BaseView<TestViewModel>
+    {
+        protected override void OnViewModelSet()
+        {
+            Attach();
+        }
+    }
+
+    private sealed class ReplacingViewModelInOnViewModelSetView : BaseView<TestViewModel>
+    {
+        public TestViewModel? Replacement { get; set; }
+
+        protected override void OnViewModelSet()
+        {
+            if (Replacement != null && !ReferenceEquals(ViewModel, Replacement))
+            {
+                ViewModel = Replacement;
+            }
         }
     }
 
@@ -355,13 +530,33 @@ public class BaseViewTests
 
         public int DetachCount { get; private set; }
 
+        public int AttachAttempts { get; private set; }
+
+        public int DetachAttempts { get; private set; }
+
+        public bool ThrowOnAttach { get; set; }
+
+        public bool ThrowOnDetach { get; set; }
+
         public override void AttachHandlers()
         {
+            AttachAttempts++;
+            if (ThrowOnAttach)
+            {
+                throw new InvalidOperationException("AttachHandlers failed");
+            }
+
             AttachCount++;
         }
 
         public override void DetachHandlers()
         {
+            DetachAttempts++;
+            if (ThrowOnDetach)
+            {
+                throw new InvalidOperationException("DetachHandlers failed");
+            }
+
             DetachCount++;
         }
     }
